@@ -1,10 +1,9 @@
 import { supabase } from '../lib/supabase';
 
 export function mapCatalogProduct(row) {
-  const firstImage = row.product_images?.slice().sort((a, b) => a.display_order - b.display_order)[0];
-  const image = firstImage && supabase
-    ? supabase.storage.from('product-media').getPublicUrl(firstImage.storage_path).data.publicUrl
-    : '';
+  const images = supabase ? [...(row.product_images || [])]
+    .sort((a,b)=>a.display_order-b.display_order)
+    .map(item=>supabase.storage.from('product-media').getPublicUrl(item.storage_path).data.publicUrl) : [];
   return {
     id: row.id,
     name: row.name,
@@ -17,7 +16,8 @@ export function mapCatalogProduct(row) {
     tag: row.is_featured ? 'FEATURED' : '',
     shade: row.product_variants?.filter(v => v.is_active).map(v => [v.color, v.size].filter(Boolean).join(' · ')).filter(Boolean).join(', ') || 'Standard',
     color: row.product_variants?.find(v => v.color_hex)?.color_hex ?? '#d8c6bc',
-    image,
+    image: images[0] || '',
+    images,
   };
 }
 

@@ -10,15 +10,19 @@ const emptyAddress={label:'Home',recipient:'',phone:'',line1:'',line2:'',city:''
 
 export default function CheckoutPanel({ cart, onComplete }) {
   const {user}=useAuth();const dispatch=useDispatch();
-  const [addresses,setAddresses]=useState([]),[addressId,setAddressId]=useState(''),[address,setAddress]=useState(emptyAddress),[coupon,setCoupon]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(null);
+  const [addresses,setAddresses]=useState([]),[addressId,setAddressId]=useState(''),[address,setAddress]=useState(emptyAddress),[coupon,setCoupon]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(null),[reviewing,setReviewing]=useState(false);
   useEffect(()=>{if(!user)return;supabase.from('addresses').select('id,label,recipient,phone,line1,line2,city,state,postal_code,country,is_default').order('is_default',{ascending:false}).then(({data,error:loadError})=>{if(loadError)setError(loadError.message);else{setAddresses(data||[]);setAddressId(data?.[0]?.id||'');}});},[user?.id]);
   const submit=async(event)=>{
-    event.preventDefault();if(!user||!supabase)return;setBusy(true);setError('');
+    event.preventDefault();if(!user||!supabase||!cart.length)return;
+    if(!reviewing){setReviewing(true);setError('');return;}
+    setBusy(true);setError('');
     let deliveryId=addressId;
     if(!deliveryId){
       const {data:saved,error:addressError}=await supabase.from('addresses').insert({...address,user_id:user.id,is_default:addresses.length===0}).select('id').single();
       if(addressError){setError(addressError.message);setBusy(false);return;}
       deliveryId=saved.id;
+      setAddressId(saved.id);
+      setAddresses(current=>[...current,{...address,id:saved.id}]);
     }
     const {data:order,error:orderError}=await supabase.rpc('place_cod_order',{delivery_address_id:deliveryId,coupon_code:coupon.trim()||null,customer_message:note.trim()||null});
     if(orderError){setError(orderError.message);setBusy(false);return;}
@@ -26,6 +30,20 @@ export default function CheckoutPanel({ cart, onComplete }) {
   };
   if(!user)return <div className="checkout-panel"><h2>Sign in to check out</h2><p className="modal-lede">Your order and saved delivery details will be attached to your account.</p><AuthPanel onDone={()=>{}}/></div>;
   if(result)return <div className="checkout-success"><span className="eyebrow">ORDER CONFIRMED · CASH ON DELIVERY</span><h2>Thank you for your order.</h2><p>Your order number is <b>{result.order_number}</b>.</p><p className="modal-lede">Order total verified by the marketplace: ₹{Number(result.grand_total).toLocaleString('en-IN')}.</p><button className="button button-dark modal-primary" onClick={onComplete}>Continue shopping <ArrowRight size={15}/></button></div>;
+  if(reviewing){
+    const delivery=addresses.find(item=>item.id===addressId)||address;
+    return <form className="checkout-panel" onSubmit={submit}>
+      <h2>Review your order</h2>
+      {error&&<div className="data-error" role="alert">{error}</div>}
+      <p>{delivery.recipient} · {delivery.line1}, {delivery.city} {delivery.postal_code}</p>
+      <p>Standard delivery · Cash on delivery</p>
+      <ul>{cart.map(item=><li key={item.cartKey||item.id}>{item.name} × {item.qty}</li>)}</ul>
+      {coupon&&<p>Coupon {coupon} · pending validation</p>}
+      <p className="modal-lede">The checkout service confirms inventory, the coupon, and the final total when the order is placed.</p>
+      <button type="button" className="button button-outline modal-primary" disabled={busy} onClick={()=>setReviewing(false)}>Edit delivery</button>
+      <button className="button button-dark modal-primary" disabled={busy||!cart.length}>{busy?'Placing order…':'Place COD order'} <ArrowRight size={15}/></button>
+    </form>;
+  }
   return <form className="checkout-panel" onSubmit={submit}>
     <span className="eyebrow">SECURE CHECKOUT</span><h2>Delivery & payment</h2>
     {error&&<div className="data-error" role="alert">{error}</div>}
@@ -35,6 +53,6 @@ export default function CheckoutPanel({ cart, onComplete }) {
     <label className="checkout-field">Order note (optional)<textarea rows="2" value={note} onChange={e=>setNote(e.target.value)}/></label>
     <fieldset className="payment-options"><legend>Payment method</legend><label><input type="radio" checked readOnly/><span><b>Cash on Delivery</b><small>Pay the courier when your order arrives.</small></span></label><p>Online payment will be available after Razorpay server verification is configured.</p></fieldset>
     <div className="checkout-summary"><span>{cart.length} cart item(s)</span><small>Final price, available stock, coupon, and vendor splits are validated by the server.</small></div>
-    <button className="button button-dark modal-primary" disabled={busy||cart.length===0}>{busy?'Placing order…':'Place COD order'} <ArrowRight size={15}/></button>
+    <button className="button button-dark modal-primary" disabled={busy||cart.length===0}>Review order <ArrowRight size={15}/></button>
   </form>;
 }
